@@ -4,13 +4,19 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -25,7 +31,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         web = new WebView(this);
         web.setBackgroundColor(0xFF141414);
-        web.getSettings().setJavaScriptEnabled(true);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setSupportZoom(false);
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -35,7 +45,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Ana ekrana her dönüşte uygulama listesi yenilenir.
         web.evaluateJavascript("if(window.loadApps)loadApps()", null);
         web.requestFocus();
     }
@@ -43,6 +52,32 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         // Ana ekranda geri tuşu bir şey yapmaz.
+    }
+
+    private String[] picture(ResolveInfo r, PackageManager pm) {
+        try {
+            Drawable d = r.activityInfo.loadBanner(pm);
+            if (d == null) {
+                d = r.activityInfo.applicationInfo.loadBanner(pm);
+            }
+            boolean banner = d != null;
+            if (d == null) {
+                d = r.loadIcon(pm);
+            }
+            int w = banner ? 320 : 128;
+            int h = banner ? 180 : 128;
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+            String data = "data:image/png;base64,"
+                    + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            return new String[]{data, banner ? "1" : "0"};
+        } catch (Exception e) {
+            return new String[]{"", "0"};
+        }
     }
 
     private class Bridge {
@@ -62,7 +97,8 @@ public class MainActivity extends Activity {
                 if (pkg.equals(getPackageName()) || !seen.add(pkg)) {
                     continue;
                 }
-                items.add(new String[]{String.valueOf(r.loadLabel(pm)), pkg});
+                String[] pic = picture(r, pm);
+                items.add(new String[]{String.valueOf(r.loadLabel(pm)), pkg, pic[0], pic[1]});
             }
             Collections.sort(items, (a, b) -> a[0].compareToIgnoreCase(b[0]));
             JSONArray arr = new JSONArray();
@@ -71,6 +107,8 @@ public class MainActivity extends Activity {
                     JSONObject o = new JSONObject();
                     o.put("n", it[0]);
                     o.put("p", it[1]);
+                    o.put("i", it[2]);
+                    o.put("b", it[3]);
                     arr.put(o);
                 }
             } catch (Exception e) {
